@@ -153,8 +153,33 @@ namespace FocusRgb.Plugin.SignalRgb
 
         public Task<BindingReleaseResult> ReleaseBindingAsync(
             BindingReleaseParameters parameters,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new BindingReleaseResult { Outcome = "nothing-to-release" });
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
+            if (!platform.IsProviderRunning())
+            {
+                return Task.FromResult(new BindingReleaseResult { Outcome = "nothing-to-release" });
+            }
+
+            var launcher = platform.FindLauncher();
+            if (launcher is null)
+            {
+                return Task.FromResult(new BindingReleaseResult { Outcome = "unavailable" });
+            }
+
+            const string blackUrl =
+                "signalrgb://effect/apply/Solid%20Color?color=%23000000&breathe=false&-silentlaunch-";
+            try
+            {
+                platform.SubmitEffect(launcher, blackUrl);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return Task.FromResult(new BindingReleaseResult { Outcome = "unavailable" });
+            }
+
+            return Task.FromResult(new BindingReleaseResult { Outcome = "released" });
+        }
 
         public Task ShutdownAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
