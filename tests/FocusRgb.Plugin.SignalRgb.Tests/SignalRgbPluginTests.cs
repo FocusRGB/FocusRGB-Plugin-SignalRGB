@@ -113,7 +113,7 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
             var platform = new FakePlatform
             {
                 Effects = [new SignalRgbEffect("catalog:one", "Aurora", true)],
-                ThrowOnSubmit = true
+                SubmitException = new InvalidOperationException("Launcher failed.")
             };
 
             var result = await Plugin(platform).ApplyBindingAsync(
@@ -122,6 +122,86 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
 
             Assert.Equal("unavailable", result.Outcome);
             Assert.Equal("provider-not-running", result.Reason?.Code);
+        }
+
+        private const string BlackUrl =
+            "signalrgb://effect/apply/Solid%20Color?color=%23000000&breathe=false&-silentlaunch-";
+
+        [Fact]
+        public async Task Release_SubmitsBlackOnce_WhenProviderIsRunning()
+        {
+            var platform = new FakePlatform { Launcher = @"C:\SignalRGB\SignalRgbLauncher.exe" };
+
+            var result = await Plugin(platform).ReleaseBindingAsync(Release(), TestContext.Current.CancellationToken);
+
+            Assert.Equal("released", result.Outcome);
+            var submission = Assert.Single(platform.Submissions);
+            Assert.Equal(platform.Launcher, submission.Launcher);
+            Assert.Equal(BlackUrl, submission.Url);
+        }
+
+        [Fact]
+        public async Task Release_ReturnsNothingToRelease_WhenProviderIsStopped()
+        {
+            var platform = new FakePlatform { Running = false, Launcher = null };
+
+            var result = await Plugin(platform).ReleaseBindingAsync(Release(), TestContext.Current.CancellationToken);
+
+            Assert.Equal("nothing-to-release", result.Outcome);
+            Assert.Empty(platform.Submissions);
+        }
+
+        [Fact]
+        public async Task Release_ReturnsUnavailable_WhenLauncherIsMissing()
+        {
+            var platform = new FakePlatform { Launcher = null };
+
+            var result = await Plugin(platform).ReleaseBindingAsync(Release(), TestContext.Current.CancellationToken);
+
+            Assert.Equal("unavailable", result.Outcome);
+            Assert.Empty(platform.Submissions);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Release_ReturnsUnavailable_WhenSubmissionFails(bool win32)
+        {
+            var platform = new FakePlatform
+            {
+                SubmitException = win32 ? new System.ComponentModel.Win32Exception(2) : new InvalidOperationException()
+            };
+
+            var result = await Plugin(platform).ReleaseBindingAsync(Release(), TestContext.Current.CancellationToken);
+
+            Assert.Equal("unavailable", result.Outcome);
+            Assert.Equal(BlackUrl, Assert.Single(platform.Submissions).Url);
+        }
+
+        [Fact]
+        public async Task Release_ThrowsArgumentNullException_WhenParametersAreNull()
+        {
+            var platform = new FakePlatform();
+
+            await Assert.ThrowsAsync<ArgumentNullException>("parameters",
+                () => Plugin(platform).ReleaseBindingAsync(null!, TestContext.Current.CancellationToken));
+            Assert.Empty(platform.Submissions);
+        }
+
+        [Fact]
+        public async Task Apply_ResubmitsProfileEffect_WhenReappliedAfterRelease()
+        {
+            var platform = new FakePlatform { Effects = [new SignalRgbEffect("catalog:one", "Aurora", true)] };
+            var plugin = Plugin(platform);
+            var parameters = Apply(new PluginResourceReference { ResourceId = "catalog:one", DisplayName = "Aurora" });
+            var token = TestContext.Current.CancellationToken;
+
+            Assert.Equal("unverified", (await plugin.ApplyBindingAsync(parameters, token)).Outcome);
+            Assert.Equal("released", (await plugin.ReleaseBindingAsync(Release(), token)).Outcome);
+            Assert.Equal("unverified", (await plugin.ApplyBindingAsync(parameters, token)).Outcome);
+
+            const string effectUrl = "signalrgb://effect/apply/Aurora?-silentlaunch-";
+            Assert.Equal([effectUrl, BlackUrl, effectUrl], platform.Submissions.Select(item => item.Url));
         }
 
         [Fact]
@@ -165,21 +245,27 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
             Effect = effect
         };
 
+        private static BindingReleaseParameters Release() => new() { Profile = "default", BindingId = "main" };
+
         private sealed class FakePlatform : ISignalRgbPlatform
         {
             public bool Running { get; init; } = true;
             public IReadOnlyList<SignalRgbEffect> Effects { get; init; } = [];
-            public bool ThrowOnSubmit { get; init; }
+            public string? Launcher { get; init; } = "SignalRgbLauncher.exe";
+            public Exception? SubmitException { get; init; }
             public List<(string Launcher, string Url)> Submissions { get; } = [];
 
             public bool IsProviderRunning() => Running;
-            public string? FindLauncher() => "SignalRgbLauncher.exe";
+            public string? FindLauncher() => Launcher;
             public IReadOnlyList<SignalRgbEffect> ListEffects() => Effects;
 
             public void SubmitEffect(string launcherPath, string applicationUrl)
             {
-                if (ThrowOnSubmit) throw new InvalidOperationException("Launcher failed.");
                 Submissions.Add((launcherPath, applicationUrl));
+                if (SubmitException is not null)
+                {
+                    throw SubmitException;
+                }
             }
         }
     }

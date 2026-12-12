@@ -17,9 +17,17 @@ Version 1.0 provides:
   running; and
 - honest `unsupported` results for layout catalog, selection, and export.
 
-The plugin never starts SignalRGB implicitly. Application-URL submission cannot confirm visible
-lighting, so a successful request returns `unverified`, not `applied`. Layout omission sends no
-layout command and preserves SignalRGB's current placements.
+The plugin never starts SignalRGB implicitly. For `binding/apply`, successful effect submission
+returns `unverified` because the plugin cannot read back visible lighting. Omitting the layout
+preserves SignalRGB's current placements.
+
+## Binding release
+
+When SignalRGB is running, `binding/release` requests Solid Color black with breathing disabled
+to turn off the lights. This silent launcher command was verified with **SignalRGB 2.5.86**.
+The plugin returns `released` when it submits the request and `unavailable` if the
+launcher is missing or fails to start. If SignalRGB is closed, it returns `nothing-to-release`.
+Returning to a SignalRGB profile applies that profile's effect again.
 
 ## Build and test
 
