@@ -7,6 +7,31 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"focusrgb-signalrgb-{Guid.NewGuid():N}");
 
         [Fact]
+        public async Task TryCloseProvider_ReturnsFalse_WhenProviderOutlastsTimeout()
+        {
+            var requests = 0;
+            var checks = 0;
+            var closed = await WindowsSignalRgbPlatform.TryCloseProviderAsync(
+                _ => requests++, () => { checks++; return true; },
+                TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken);
+
+            Assert.False(closed);
+            Assert.Equal(1, requests);
+            Assert.True(checks >= 2);
+        }
+
+        [Fact]
+        public async Task TryCloseProvider_PropagatesCancellation_WhenWaitingForExit()
+        {
+            using var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            var pending = WindowsSignalRgbPlatform.TryCloseProviderAsync(
+                _ => { }, () => true, TimeSpan.FromSeconds(2), source.Token);
+            source.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        }
+
+        [Fact]
         public void ListEffects_UsesLatestSemanticInstall_AndDownloadedCatalogNames()
         {
             WriteEffect("app-2.5.9", "Old.html", "Old");

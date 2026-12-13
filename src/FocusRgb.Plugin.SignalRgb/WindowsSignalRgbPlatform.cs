@@ -31,6 +31,62 @@ namespace FocusRgb.Plugin.SignalRgb
             }
         }
 
+        public Task<bool> TryCloseProviderAsync(CancellationToken cancellationToken) =>
+            TryCloseProviderAsync(RequestClose, IsProviderRunning, TimeSpan.FromSeconds(2), cancellationToken);
+
+        internal static async Task<bool> TryCloseProviderAsync(
+            Action<CancellationToken> requestClose,
+            Func<bool> isRunning,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout);
+            try
+            {
+                requestClose(deadline.Token);
+                while (isRunning())
+                {
+                    await Task.Delay(100, deadline.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return !isRunning();
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return true;
+        }
+
+        private static void RequestClose(CancellationToken cancellationToken)
+        {
+            var processes = Process.GetProcessesByName("SignalRgb");
+            try
+            {
+                foreach (var process in processes)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        process.CloseMainWindow();
+                    }
+                    catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+                    {
+                        // The process may have exited or denied access. The final process check decides.
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var process in processes)
+                {
+                    process.Dispose();
+                }
+            }
+        }
+
         public string? FindLauncher()
         {
             var path = Path.Combine(_localApplicationData, "VortxEngine", "SignalRgbLauncher.exe");
