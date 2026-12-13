@@ -4,6 +4,8 @@ namespace FocusRgb.Plugin.SignalRgb
     {
         bool IsProviderRunning();
 
+        Task<bool> TryCloseProviderAsync(CancellationToken cancellationToken);
+
         string? FindLauncher();
 
         IReadOnlyList<SignalRgbEffect> ListEffects();

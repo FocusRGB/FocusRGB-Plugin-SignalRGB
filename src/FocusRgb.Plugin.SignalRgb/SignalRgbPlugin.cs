@@ -23,6 +23,7 @@ namespace FocusRgb.Plugin.SignalRgb
                 ContractVersion = ContractVersion.Current,
                 Capabilities =
                 [
+                    Capability("plugin.deactivate", "supported"),
                     Capability("provider.effect.catalog", "supported"),
                     Capability("provider.effect.select", "unverified", "selection-not-observable",
                         "SignalRGB accepts application URLs, but the selected effect cannot be read back reliably."),
@@ -161,10 +162,43 @@ namespace FocusRgb.Plugin.SignalRgb
                 return Task.FromResult(new BindingReleaseResult { Outcome = "nothing-to-release" });
             }
 
+            return Task.FromResult(new BindingReleaseResult
+            {
+                Outcome = SubmitBlack() is null ? "released" : "unavailable"
+            });
+        }
+
+        public async Task<PluginDeactivateResult> DeactivateAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!platform.IsProviderRunning())
+            {
+                return new PluginDeactivateResult { Outcome = "nothing-to-deactivate" };
+            }
+
+            if (SubmitBlack() is { } failure)
+            {
+                return new PluginDeactivateResult { Outcome = "unavailable", Reason = failure };
+            }
+
+            if (await platform.TryCloseProviderAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return new PluginDeactivateResult { Outcome = "deactivated" };
+            }
+
+            return new PluginDeactivateResult
+            {
+                Outcome = "still-running",
+                Reason = Reason("provider-still-running", "SignalRGB is still running. Lights-off was requested.")
+            };
+        }
+
+        private PluginReason? SubmitBlack()
+        {
             var launcher = platform.FindLauncher();
             if (launcher is null)
             {
-                return Task.FromResult(new BindingReleaseResult { Outcome = "unavailable" });
+                return Reason("launcher-missing", "The SignalRGB launcher was not found.");
             }
 
             const string blackUrl =
@@ -175,10 +209,10 @@ namespace FocusRgb.Plugin.SignalRgb
             }
             catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                return Task.FromResult(new BindingReleaseResult { Outcome = "unavailable" });
+                return Reason("launcher-failed", "The SignalRGB launcher could not start the lights-off request.");
             }
 
-            return Task.FromResult(new BindingReleaseResult { Outcome = "released" });
+            return null;
         }
 
         public Task ShutdownAsync(CancellationToken cancellationToken) => Task.CompletedTask;

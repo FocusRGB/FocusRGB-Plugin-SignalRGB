@@ -29,6 +29,19 @@ The plugin returns `released` when it submits the request and `unavailable` if t
 launcher is missing or fails to start. If SignalRGB is closed, it returns `nothing-to-release`.
 Returning to a SignalRGB profile applies that profile's effect again.
 
+## Leaving external output
+
+With protocol 1.4, FocusRGB can call `plugin/deactivate` after any required binding release.
+If SignalRGB is closed, the plugin returns `nothing-to-deactivate`. Otherwise it submits the
+same black effect verified with **SignalRGB 2.5.86**. A missing launcher or launch failure
+returns `unavailable` and skips the close request.
+
+After submission the plugin asks SignalRGB to close gracefully and waits up to two seconds
+for it to exit. It returns `deactivated` on exit or `still-running` if SignalRGB stays open,
+for example in the system tray. In that case, close SignalRGB manually. The plugin cannot
+confirm physical lighting changes and never forces termination. It stays ready for new
+requests. If SignalRGB exited, reopen it before applying another SignalRGB profile.
+
 ## Build and test
 
 `FocusRgb.PluginSdk` restores from nuget.org without repository credentials:

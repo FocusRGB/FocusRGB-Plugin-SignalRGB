@@ -15,6 +15,7 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
             Assert.Equal("signalrgb", result.PluginId);
             Assert.Equal(manifest.RootElement.GetProperty("version").GetString(), result.PluginVersion);
             Assert.Equal(ContractVersion.Current, result.ContractVersion);
+            Assert.Equal("supported", result.Capabilities.Single(item => item.Id == "plugin.deactivate").Support);
             Assert.Equal("unverified", result.Capabilities.Single(item => item.Id == "provider.effect.select").Support);
             Assert.Equal("unsupported", result.Capabilities.Single(item => item.Id == "provider.layout.select").Support);
         }
@@ -205,6 +206,96 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
         }
 
         [Fact]
+        public async Task Deactivate_DoesNothing_WhenProviderIsStopped()
+        {
+            var platform = new FakePlatform { Running = false };
+
+            var result = await Plugin(platform).DeactivateAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal("nothing-to-deactivate", result.Outcome);
+            Assert.Empty(platform.Submissions);
+            Assert.Null(platform.SubmissionsAtClose);
+        }
+
+        [Theory]
+        [InlineData(true, "deactivated")]
+        [InlineData(false, "still-running")]
+        public async Task Deactivate_ReportsExitAfterBlack_WhenCloseAttemptCompletes(bool exits, string outcome)
+        {
+            var platform = new FakePlatform { Exits = exits };
+
+            var result = await Plugin(platform).DeactivateAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(outcome, result.Outcome);
+            Assert.Equal(1, platform.SubmissionsAtClose);
+            Assert.Equal(BlackUrl, Assert.Single(platform.Submissions).Url);
+            if (exits)
+            {
+                Assert.Null(result.Reason);
+            }
+            else
+            {
+                Assert.Equal("provider-still-running", result.Reason?.Code);
+                Assert.Equal("SignalRGB is still running. Lights-off was requested.", result.Reason?.Message);
+            }
+        }
+
+        [Theory]
+        [InlineData("missing")]
+        [InlineData("invalid")]
+        [InlineData("win32")]
+        public async Task Deactivate_SkipsClose_WhenLauncherIsUnavailable(string failure)
+        {
+            var platform = new FakePlatform
+            {
+                Launcher = failure == "missing" ? null : "SignalRgbLauncher.exe",
+                SubmitException = failure switch
+                {
+                    "invalid" => new InvalidOperationException(),
+                    "win32" => new System.ComponentModel.Win32Exception(2),
+                    _ => null
+                }
+            };
+
+            var result = await Plugin(platform).DeactivateAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal("unavailable", result.Outcome);
+            Assert.Equal(failure == "missing" ? "launcher-missing" : "launcher-failed", result.Reason?.Code);
+            Assert.False(string.IsNullOrWhiteSpace(result.Reason?.Message));
+            Assert.Null(platform.SubmissionsAtClose);
+        }
+
+        [Fact]
+        public async Task Deactivate_SkipsSubmission_WhenAlreadyCancelled()
+        {
+            var platform = new FakePlatform();
+            using var source = new CancellationTokenSource();
+            source.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Plugin(platform).DeactivateAsync(source.Token));
+            Assert.Empty(platform.Submissions);
+            Assert.Null(platform.SubmissionsAtClose);
+        }
+
+        [Fact]
+        public async Task Apply_ResubmitsEffect_WhenProviderReopensAfterDeactivation()
+        {
+            var platform = new FakePlatform { Effects = [new SignalRgbEffect("catalog:one", "Aurora", true)] };
+            var plugin = Plugin(platform);
+            var parameters = Apply(new PluginResourceReference { ResourceId = "catalog:one", DisplayName = "Aurora" });
+            var token = TestContext.Current.CancellationToken;
+
+            Assert.Equal("unverified", (await plugin.ApplyBindingAsync(parameters, token)).Outcome);
+            Assert.Equal("deactivated", (await plugin.DeactivateAsync(token)).Outcome);
+            Assert.Equal("unavailable", (await plugin.ApplyBindingAsync(parameters, token)).Outcome);
+            platform.Running = true;
+            Assert.Equal("unverified", (await plugin.ApplyBindingAsync(parameters, token)).Outcome);
+
+            const string effectUrl = "signalrgb://effect/apply/Aurora?-silentlaunch-";
+            Assert.Equal([effectUrl, BlackUrl, effectUrl], platform.Submissions.Select(item => item.Url));
+        }
+
+        [Fact]
         public async Task Catalog_ReturnsEffects_AndRejectsLayouts()
         {
             var platform = new FakePlatform
@@ -249,13 +340,24 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
 
         private sealed class FakePlatform : ISignalRgbPlatform
         {
-            public bool Running { get; init; } = true;
+            public bool Running { get; set; } = true;
+            public bool Exits { get; init; } = true;
+            public int? SubmissionsAtClose { get; private set; }
             public IReadOnlyList<SignalRgbEffect> Effects { get; init; } = [];
             public string? Launcher { get; init; } = "SignalRgbLauncher.exe";
             public Exception? SubmitException { get; init; }
             public List<(string Launcher, string Url)> Submissions { get; } = [];
 
             public bool IsProviderRunning() => Running;
+
+            public Task<bool> TryCloseProviderAsync(CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                SubmissionsAtClose = Submissions.Count;
+                Running = !Exits;
+                return Task.FromResult(Exits);
+            }
+
             public string? FindLauncher() => Launcher;
             public IReadOnlyList<SignalRgbEffect> ListEffects() => Effects;
 

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "signalrgb",
   "version": "0.2.0",
-  "contractVersion": "1.2",
+  "contractVersion": "1.4",
   "entryPoint": "FocusRgb.Plugin.SignalRgb.dll",
   "operatingSystems": ["windows"],
   "architectures": ["x64", "arm64"],
