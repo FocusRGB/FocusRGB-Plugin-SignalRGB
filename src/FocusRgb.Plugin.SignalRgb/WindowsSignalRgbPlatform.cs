@@ -142,16 +142,15 @@ namespace FocusRgb.Plugin.SignalRgb
             var names = ReadCatalogNames(Path.Combine(cache, "catalog_en.json"));
             foreach (var directory in Directory.EnumerateDirectories(effectsRoot))
             {
-                var id = Path.GetFileName(directory);
                 var effectFile = Path.Combine(directory, "effect.html");
-                var name = names.GetValueOrDefault(id)
-                    ?? (File.Exists(effectFile) ? ReadHtmlTitle(effectFile) : null)
-                    ?? id;
-                effects.Add(new SignalRgbEffect(
-                    CatalogPrefix + Uri.EscapeDataString(id),
-                    name,
-                    File.Exists(effectFile),
-                    "The catalog item has not been downloaded."));
+                if (!File.Exists(effectFile))
+                {
+                    continue;
+                }
+
+                var id = Path.GetFileName(directory);
+                var name = names.GetValueOrDefault(id) ?? ReadHtmlTitle(effectFile) ?? id;
+                effects.Add(new SignalRgbEffect(CatalogPrefix + Uri.EscapeDataString(id), name, true));
             }
         }
 
