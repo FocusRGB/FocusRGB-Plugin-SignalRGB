@@ -47,22 +47,19 @@ namespace FocusRgb.Plugin.SignalRgb.Tests
             var effects = new WindowsSignalRgbPlatform(_root).ListEffects();
 
             Assert.DoesNotContain(effects, item => item.DisplayName == "Old");
-            Assert.Contains(effects, item => item.DisplayName == "Screen Ambience" && item.ResourceId.StartsWith("builtin:", StringComparison.Ordinal));
+            Assert.Contains(effects, item => item.DisplayName == "Screen Ambience" && item.ResourceId.StartsWith("builtin:", StringComparison.Ordinal) && item.Available);
             Assert.Contains(effects, item => item.DisplayName == "Aurora" && item.ResourceId == "catalog:effect-id" && item.Available);
         }
 
         [Fact]
-        public void ListEffects_MarksUndownloadedCacheEntryUnavailable()
+        public void ListEffects_OmitsCacheEntry_WhenEffectHtmlIsMissing()
         {
             var cache = Path.Combine(_root, "WhirlwindFX", "SignalRgb", "cache");
             Directory.CreateDirectory(Path.Combine(cache, "effects", "not-downloaded"));
             File.WriteAllText(Path.Combine(cache, "catalog_en.json"),
                 "{\"items\":[{\"id\":\"not-downloaded\",\"title\":\"Paid Effect\"}]}");
 
-            var effect = Assert.Single(new WindowsSignalRgbPlatform(_root).ListEffects());
-
-            Assert.Equal("Paid Effect", effect.DisplayName);
-            Assert.False(effect.Available);
+            Assert.Empty(new WindowsSignalRgbPlatform(_root).ListEffects());
         }
 
         public void Dispose()
